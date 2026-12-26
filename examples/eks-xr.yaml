@@ -2,6 +2,7 @@ apiVersion: aws.platform.upbound.io/v1alpha1
 kind: EKS
 metadata:
   name: configuration-aws-eks-karpenter
+  namespace: default
   labels:
     xeks.aws.platform.upbound.io/cluster-id: configuration-aws-eks-karpenter
 spec:
