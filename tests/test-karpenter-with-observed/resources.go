@@ -17,7 +17,7 @@ type object = map[string]any
 type values struct {
 	id                  string
 	region              string
-	managementPolicies  []string // of the AWS resources
+	managementPolicies  []string // of the AWS resources and the pod identity
 	providerConfigName  string
 	clusterName         string
 	queueName           string
@@ -140,12 +140,11 @@ func podIdentity(v values) object {
 			noExternalName: true,
 		},
 		"spec": object{"parameters": object{
-			"clusterName": v.clusterName,
-			// It doesn't get the management policies of the XR.
-			"(managementPolicies == null)": true,
-			"providerConfigName":           v.providerConfigName,
-			"region":                       v.region,
-			"serviceAccount":               object{"name": "karpenter", "namespace": "karpenter"},
+			"clusterName":        v.clusterName,
+			"managementPolicies": v.managementPolicies,
+			"providerConfigName": v.providerConfigName,
+			"region":             v.region,
+			"serviceAccount":     object{"name": "karpenter", "namespace": "karpenter"},
 		}},
 	}
 }

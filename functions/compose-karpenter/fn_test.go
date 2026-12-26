@@ -298,9 +298,8 @@ func composeAll(t *testing.T) map[string]*fnv1.Resource {
 	return resources
 }
 
-// The XR's management policies and ProviderConfig are those of the AWS
-// resources. What is installed into the cluster has its own, and the PodIdentity
-// gets no management policies.
+// The XR's management policies and ProviderConfig are those of the AWS resources
+// and of the PodIdentity. What is installed into the cluster has its own.
 func TestPoliciesAndProviderConfigs(t *testing.T) {
 	cases := map[string]struct {
 		parameters         map[string]any
@@ -324,8 +323,8 @@ func TestPoliciesAndProviderConfigs(t *testing.T) {
 					if diff := cmp.Diff(tc.podIdentity, p["providerConfigName"]); diff != "" {
 						t.Errorf("%s: providerConfigName (-want +got):\n%s", n, diff)
 					}
-					if m, ok := p["managementPolicies"]; ok {
-						t.Errorf("%s: managementPolicies: want none, got %v", n, m)
+					if diff := cmp.Diff(tc.managementPolicies, p["managementPolicies"]); diff != "" {
+						t.Errorf("%s: managementPolicies (-want +got):\n%s", n, diff)
 					}
 					continue
 				}

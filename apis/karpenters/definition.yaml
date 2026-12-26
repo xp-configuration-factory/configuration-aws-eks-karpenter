@@ -118,11 +118,12 @@ spec:
                       description: Region is the region you'd like your resource to be created in.
                     managementPolicies:
                       description: |-
-                        ManagementPolicies for the AWS resources that this resource composes itself: the IAM role of the nodes with its policy
-                        attachments and instance profile, the EKS access entry, the SQS queue and the EventBridge rules. Defaults to ["*"],
+                        ManagementPolicies for the AWS resources: the IAM role of the nodes with its policy attachments and instance profile,
+                        the EKS access entry, the SQS queue with its policy, the EventBridge rules with their targets, and, through the
+                        composed PodIdentity, the IAM role of the Karpenter controller with its pod identity association. Defaults to ["*"],
                         which includes all operations. To keep these resources in AWS on deletion, use ["Create", "Observe", "Update"].
                         The Helm release, the node class and the node pool always have ["Create", "Observe", "Update"], so they stay in the
-                        cluster on deletion. The policies are not passed to the composed PodIdentity.
+                        cluster on deletion.
                       type: array
                       items:
                         type: string

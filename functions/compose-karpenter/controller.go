@@ -26,6 +26,7 @@ func (controllerIdentity) Build(in *input) (built, error) {
 			Spec: &platformawsv1alpha1.PodIdentitySpec{
 				Parameters: &platformawsv1alpha1.PodIdentitySpecParameters{
 					Region:             ptr.To(in.region),
+					ManagementPolicies: policies[platformawsv1alpha1.PodIdentitySpecParametersManagementPoliciesItem](in.parameters),
 					ProviderConfigName: in.providerConfigName,
 					ClusterName:        ptr.To(in.clusterName),
 					ServiceAccount: &platformawsv1alpha1.PodIdentitySpecParametersServiceAccount{

@@ -88,7 +88,8 @@ func newPodIdentityTest() metav1alpha1.CompositionTest {
 
 // parameterTests check every parameter on the resources that wait for observed values, and on the node pool.
 func parameterTests() []metav1alpha1.CompositionTest {
-	emptyProviderConfig, emptyRegion := inputs, inputs
+	allPolicies, emptyProviderConfig, emptyRegion := inputs, inputs, inputs
+	allPolicies.managementPolicies = []string{"*"}
 	emptyProviderConfig.providerConfigName = ""
 	emptyRegion.region = ""
 
@@ -102,6 +103,12 @@ func parameterTests() []metav1alpha1.CompositionTest {
 		{
 			name:             "every-parameter-reaches-the-waiting-resources",
 			expected:         inputs,
+			controllerPolicy: true,
+		},
+		{
+			name:             "empty-management-policies-become-all-on-the-waiting-resources",
+			parameters:       object{"managementPolicies": []string{}},
+			expected:         allPolicies,
 			controllerPolicy: true,
 		},
 		{
