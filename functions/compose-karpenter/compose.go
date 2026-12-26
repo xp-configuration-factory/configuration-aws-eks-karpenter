@@ -42,6 +42,7 @@ func defaultComponents() []component {
 		nodeRole{},
 		clusterAccess{},
 		interruptionQueue{},
+		eventDelivery{},
 		controllerIdentity{},
 		chart{},
 		nodeClass{},
@@ -50,7 +51,9 @@ func defaultComponents() []component {
 }
 
 // defaultDecorators is empty: no rule spans the resources, and nothing orders
-// their deletion.
+// their deletion. EventBridge refuses to delete a rule that has targets, but the
+// targets are deleted at the same time and wait for nothing, so the provider's
+// retry succeeds.
 func defaultDecorators() []decorator { return nil }
 
 // output is the result of a run: the composed resources, the XR's status by

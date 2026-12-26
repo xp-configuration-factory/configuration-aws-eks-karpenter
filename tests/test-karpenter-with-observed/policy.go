@@ -1,5 +1,15 @@
 package main
 
+import "strings"
+
+// queuePolicy is the policy of the queue of allReported: it lets EventBridge send the events of the four rules of the XR with
+// this id. The rules are in the account and the region of the queue.
+func queuePolicy(id string) string {
+	return strings.ReplaceAll(`{"Version": "2012-10-17", "Statement": [`+
+		`{"Sid": "AllowInterruptionEvents", "Effect": "Allow", "Principal": {"Service": "events.amazonaws.com"}, "Action": "sqs:SendMessage", "Resource": "arn:aws:sqs:us-west-2:210987654321:my-queue", "Condition": {"ArnEquals": {"aws:SourceArn": ["arn:aws:events:us-west-2:210987654321:rule/${id}-healthevent", "arn:aws:events:us-west-2:210987654321:rule/${id}-instancerebalance", "arn:aws:events:us-west-2:210987654321:rule/${id}-instancestatechange", "arn:aws:events:us-west-2:210987654321:rule/${id}-spotinterrupt"]}}}`+
+		`]}`, "${id}", id)
+}
+
 // controllerPolicy is the policy of the controller's role for the region eu-central-1, the cluster my-cluster and the queue
 // and the node role of allReported. It is one string, compared byte for byte: another string, even with the same meaning,
 // updates the role of every cluster. The lines are joined as they are.

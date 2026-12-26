@@ -1,5 +1,6 @@
 // Package main generates the composition tests for a Karpenter while its resources are observed: the pod identity, the
-// chart and the node class, and the observed values that each of them waits for.
+// chart, the node class and what brings the interruption events to the queue, and the observed values that each of them
+// waits for.
 package main
 
 import (
@@ -25,6 +26,7 @@ const (
 var inputs = values{
 	id:                  "my-id",
 	region:              "eu-central-1",
+	managementPolicies:  []string{"Observe"},
 	providerConfigName:  "other",
 	clusterName:         "my-cluster",
 	queueName:           "my-queue",
@@ -35,6 +37,7 @@ func main() {
 	tests := []metav1alpha1.CompositionTest{exampleTest(), newPodIdentityTest()}
 	tests = append(tests, parameterTests()...)
 	tests = append(tests, gateTests()...)
+	tests = append(tests, keptEventDeliveryTest())
 	out, err := yaml.Marshal(map[string]any{"items": tests})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "encoding YAML: %v\n", err)
@@ -43,24 +46,27 @@ func main() {
 	fmt.Print(string(out))
 }
 
-// exampleTest renders the shipped example with all sixteen resources observed.
+// exampleTest renders the shipped example with all twenty-one resources observed.
 func exampleTest() metav1alpha1.CompositionTest {
 	example := values{
 		id:                  exampleName,
 		region:              "us-west-2",
+		managementPolicies:  []string{"*"},
 		providerConfigName:  "default",
 		clusterName:         "my-cluster",
 		queueName:           "my-queue",
 		instanceProfileName: "ka-profile",
 	}
 	observed := append(observedSources("default", allReported), observedOthers("default", exampleName)...)
-	test := compositionTest("example-all-observed-composes-sixteen-resources", observed,
-		composite(exampleName, waiting{podIdentity: true, release: true, nodeClass: true}),
+	expected := []object{
+		composite(exampleName, waiting{eventDelivery: true, podIdentity: true, release: true, nodeClass: true}),
 		podIdentity(example),
 		release(example),
 		nodeClass(example),
 		nodePool(example),
-	)
+	}
+	test := compositionTest("example-all-observed-composes-twenty-one-resources", observed,
+		append(expected, eventDelivery(example)...)...)
 	test.Spec.XrPath = ptr.To("examples/karpenter-xr.yaml")
 	return test
 }
@@ -74,13 +80,13 @@ func newPodIdentityTest() metav1alpha1.CompositionTest {
 		}
 	}
 	return inlineTest("pod-identity-not-observed-composes-no-release", karpenter(nil), observed,
-		composite(xrName, waiting{podIdentity: true, nodeClass: true}),
+		composite(xrName, waiting{eventDelivery: true, podIdentity: true, nodeClass: true}),
 		named(xrName, podIdentity(inputs)),
 		named(inputs.id, nodeClass(inputs)),
 	)
 }
 
-// parameterTests check every parameter on the three resources that wait for observed values, and on the node pool.
+// parameterTests check every parameter on the resources that wait for observed values, and on the node pool.
 func parameterTests() []metav1alpha1.CompositionTest {
 	emptyProviderConfig, emptyRegion := inputs, inputs
 	emptyProviderConfig.providerConfigName = ""
@@ -116,12 +122,16 @@ func parameterTests() []metav1alpha1.CompositionTest {
 		if c.controllerPolicy {
 			identity = withInlinePolicy(identity, controllerPolicy)
 		}
-		tests = append(tests, inlineTest(c.name, karpenter(c.parameters), observedSources(namespace, allReported),
+		expected := []object{
 			identity,
 			named(inputs.id, release(c.expected)),
 			named(inputs.id, nodeClass(c.expected)),
 			named(inputs.id, nodePool(c.expected)),
-		))
+		}
+		for _, r := range eventDelivery(c.expected) {
+			expected = append(expected, named(xrName, r))
+		}
+		tests = append(tests, inlineTest(c.name, karpenter(c.parameters), observedSources(namespace, allReported), expected...))
 	}
 	return tests
 }
@@ -134,8 +144,9 @@ func gateTests() []metav1alpha1.CompositionTest {
 		composed waiting
 	}{
 		{
-			name:   "without-access-entry-cluster-name",
-			remove: func(r *reported) { r.clusterName = "" },
+			name:     "without-access-entry-cluster-name",
+			remove:   func(r *reported) { r.clusterName = "" },
+			composed: waiting{eventDelivery: true},
 		},
 		{
 			name:     "without-queue-arn",
@@ -145,22 +156,22 @@ func gateTests() []metav1alpha1.CompositionTest {
 		{
 			name:     "without-node-role-arn",
 			remove:   func(r *reported) { r.nodeRoleARN = "" },
-			composed: waiting{release: true, nodeClass: true},
+			composed: waiting{eventDelivery: true, release: true, nodeClass: true},
 		},
 		{
 			name:     "without-queue-name",
 			remove:   func(r *reported) { r.queueName = "" },
-			composed: waiting{podIdentity: true, nodeClass: true},
+			composed: waiting{eventDelivery: true, podIdentity: true, nodeClass: true},
 		},
 		{
 			name:     "without-pod-identity-role-arn",
 			remove:   func(r *reported) { r.podIdentityRoleARN = "" },
-			composed: waiting{podIdentity: true, nodeClass: true},
+			composed: waiting{eventDelivery: true, podIdentity: true, nodeClass: true},
 		},
 		{
 			name:     "without-instance-profile-arn",
 			remove:   func(r *reported) { r.instanceProfileARN = "" },
-			composed: waiting{podIdentity: true, release: true},
+			composed: waiting{eventDelivery: true, podIdentity: true, release: true},
 		},
 	}
 	tests := make([]metav1alpha1.CompositionTest, 0, len(cases))
@@ -168,6 +179,9 @@ func gateTests() []metav1alpha1.CompositionTest {
 		r := allReported
 		c.remove(&r)
 		expected := []object{composite(xrName, c.composed)}
+		if c.composed.eventDelivery {
+			expected = append(expected, eventDelivery(inputs)...)
+		}
 		if c.composed.podIdentity {
 			expected = append(expected, podIdentity(inputs))
 		}
@@ -183,13 +197,24 @@ func gateTests() []metav1alpha1.CompositionTest {
 	return tests
 }
 
+// keptEventDeliveryTest checks that the targets and the queue policy, once composed, stay as they are while the queue doesn't
+// report its ARN: a resource that is left out is deleted.
+func keptEventDeliveryTest() metav1alpha1.CompositionTest {
+	r := allReported
+	r.queueARN = ""
+	observed := append(observedSources(namespace, r), observedEventDelivery(namespace)...)
+	expected := []object{composite(xrName, waiting{eventDelivery: true, release: true, nodeClass: true})}
+	return inlineTest("without-queue-arn-keeps-observed-targets-and-queue-policy", karpenter(nil), observed,
+		append(expected, eventDelivery(inputs)...)...)
+}
+
 // karpenter is an XR with the parameters of inputs, unless parameters has others. The cluster it names isn't the one that
 // the access entry reports.
 func karpenter(parameters object) object {
 	all := object{
 		"clusterName":        "named-by-the-xr",
 		"id":                 inputs.id,
-		"managementPolicies": []string{"Observe"},
+		"managementPolicies": inputs.managementPolicies,
 		"providerConfigName": inputs.providerConfigName,
 		"region":             inputs.region,
 	}

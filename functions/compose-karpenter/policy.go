@@ -36,6 +36,23 @@ func controllerPolicy(in *input) string {
 	return `{"Version": "2012-10-17", "Statement": [` + statements + `]}`
 }
 
+// queuePolicyDocument is the policy of the queue. It lets EventBridge send the
+// events of the rules, and of no other rule: Karpenter drains nodes on what it
+// reads from the queue.
+func queuePolicyDocument(in *input) string {
+	// arn:aws:sqs:<region>:<account>:<name>. The rules are in the same region and
+	// account.
+	rules := strings.Replace(in.queueARN[:strings.LastIndex(in.queueARN, ":")+1], ":sqs:", ":events:", 1) + "rule/"
+	sources := make([]string, len(interruptionEvents))
+	for i, e := range interruptionEvents {
+		sources[i] = `"` + jsonEscape(rules+e.ruleName(in.parameters)) + `"`
+	}
+	return `{"Version": "2012-10-17", "Statement": [{"Sid": "AllowInterruptionEvents", "Effect": "Allow", ` +
+		`"Principal": {"Service": "events.amazonaws.com"}, "Action": "sqs:SendMessage", ` +
+		`"Resource": "` + jsonEscape(in.queueARN) + `", ` +
+		`"Condition": {"ArnEquals": {"aws:SourceArn": [` + strings.Join(sources, ", ") + `]}}}]}`
+}
+
 // jsonEscape is s as it stands between the quotes of a JSON string.
 func jsonEscape(s string) string {
 	var b bytes.Buffer

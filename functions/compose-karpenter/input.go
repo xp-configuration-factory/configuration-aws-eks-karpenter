@@ -27,9 +27,15 @@ type input struct {
 	accountID           string // of the node role
 	instanceProfileName string
 
-	podIdentityGate gate
-	chartGate       gate
-	nodeClassGate   gate
+	// What the targets and the queue policy were composed with, empty for one
+	// that isn't observed. They keep it while the queue doesn't report its ARN.
+	observedTargetARNs  map[resource.Name]string
+	observedQueuePolicy string
+
+	eventDeliveryGate gate
+	podIdentityGate   gate
+	chartGate         gate
+	nodeClassGate     gate
 }
 
 func newInput(req *fnv1.RunFunctionRequest) (*input, error) {
@@ -56,6 +62,10 @@ func newInput(req *fnv1.RunFunctionRequest) (*input, error) {
 	nodeRoleARN := reportedBy(observed, keyNodeRole, "status.atProvider.arn")
 	instanceProfileARN := reportedBy(observed, keyInstanceProfile, "status.atProvider.arn")
 	controllerRoleARN := reportedBy(observed, keyPodIdentity, "status.podIdentity.roleArn")
+	observedTargetARNs := make(map[resource.Name]string, len(interruptionEvents))
+	for _, e := range interruptionEvents {
+		observedTargetARNs[e.target] = reportedBy(observed, e.target, "spec.forProvider.arn").value
+	}
 	return &input{
 		parameters:          p,
 		clusterName:         clusterName.value,
@@ -64,13 +74,16 @@ func newInput(req *fnv1.RunFunctionRequest) (*input, error) {
 		nodeRoleARN:         nodeRoleARN.value,
 		accountID:           accountID(nodeRoleARN.value),
 		instanceProfileName: instanceProfileName(instanceProfileARN.value),
+		observedTargetARNs:  observedTargetARNs,
+		observedQueuePolicy: reportedBy(observed, keyQueuePolicy, "spec.forProvider.policy").value,
+		eventDeliveryGate:   newGate(queueARN),
 		podIdentityGate:     newGate(clusterName, queueARN, nodeRoleARN),
 		chartGate:           newGate(clusterName, queueName, controllerRoleARN),
 		nodeClassGate:       newGate(clusterName, instanceProfileARN),
 	}, nil
 }
 
-// reported is a value that a composed resource reports in its status.
+// reported is a value that a composed resource has, mostly in its status.
 type reported struct {
 	resource resource.Name
 	path     string
@@ -88,7 +101,8 @@ func reportedBy(observed map[resource.Name]resource.ObservedComposed, name resou
 
 // A gate is open once every value that a resource is built from is reported. It
 // doesn't look at whether the resource exists: without the values it can't be
-// built, so a gate that closes again drops it.
+// built, so a gate that closes again drops it, unless its component keeps the
+// values it was built with.
 type gate struct {
 	open     bool
 	waitsFor []reported

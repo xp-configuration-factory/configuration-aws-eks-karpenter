@@ -36,8 +36,8 @@ func (chart) Build(in *input) (built, error) {
 					Wait:      ptr.To(true),
 					Values: &helmv1beta1.ReleaseSpecForProviderValues{
 						"settings": map[string]any{
-							"clusterName":           in.clusterName,
-							"interruptionQueueName": in.queueName,
+							"clusterName":       in.clusterName,
+							"interruptionQueue": in.queueName,
 						},
 						"controller": map[string]any{
 							"env": []any{map[string]any{"name": "AWS_REGION", "value": in.region}},

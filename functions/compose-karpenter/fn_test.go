@@ -23,6 +23,11 @@ var immediate = []resource.Name{
 	"ruleInstanceStateChange", "ruleSpotInterrupt", "karpenterNodePool",
 }
 
+// eventDeliveries are the resources that wait for the queue's ARN alone.
+var eventDeliveries = []resource.Name{
+	"sqsQueuePolicy", "targetHealthEvent", "targetInstanceRebalance", "targetInstanceStateChange", "targetSpotInterrupt",
+}
+
 // inCluster are the resources that are installed into the cluster. They have
 // their own management policies and ProviderConfig.
 var inCluster = []resource.Name{"karpenterChart", "karpenterNodeClass", "karpenterNodePool"}
@@ -164,8 +169,8 @@ func TestMissingParameters(t *testing.T) {
 func TestGates(t *testing.T) {
 	cases := map[string]struct {
 		without  []string
-		want     []resource.Name // besides the immediate ones
-		messages []string
+		want     []resource.Name // besides the immediate ones and, with the queue's ARN, the event deliveries
+		messages []string        // after those of the event deliveries
 	}{
 		"EverythingReported": {
 			want: []resource.Name{"podIdentity", "karpenterChart", "karpenterNodeClass"},
@@ -215,11 +220,16 @@ func TestGates(t *testing.T) {
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			resources, msgs := composeXR(t, nil, reports(t, tc.without...))
-			want := sorted(append(slices.Clone(immediate), tc.want...)...)
-			if diff := cmp.Diff(want, slices.Sorted(maps.Keys(resources))); diff != "" {
+			want, wantMsgs := append(slices.Clone(immediate), tc.want...), tc.messages
+			if slices.Contains(tc.without, "sqsQueue.arn") {
+				wantMsgs = append(waitForQueueARN(eventDeliveries...), wantMsgs...)
+			} else {
+				want = append(want, eventDeliveries...)
+			}
+			if diff := cmp.Diff(sorted(want...), slices.Sorted(maps.Keys(resources))); diff != "" {
 				t.Errorf("composed resources (-want +got):\n%s", diff)
 			}
-			if diff := cmp.Diff(tc.messages, msgs); diff != "" {
+			if diff := cmp.Diff(wantMsgs, msgs); diff != "" {
 				t.Errorf("messages (-want +got):\n%s", diff)
 			}
 		})
@@ -230,10 +240,62 @@ func TestGates(t *testing.T) {
 		if diff := cmp.Diff(sorted(immediate...), slices.Sorted(maps.Keys(resources))); diff != "" {
 			t.Errorf("composed resources (-want +got):\n%s", diff)
 		}
-		if len(msgs) != 3 {
-			t.Errorf("messages: want one for each of the three waiting resources, got %q", msgs)
+		if len(msgs) != 8 {
+			t.Errorf("messages: want one for each of the eight waiting resources, got %q", msgs)
 		}
 	})
+}
+
+func waitForQueueARN(names ...resource.Name) []string {
+	msgs := make([]string, len(names))
+	for i, n := range names {
+		msgs[i] = string(n) + " is composed once sqsQueue reports status.atProvider.arn"
+	}
+	return msgs
+}
+
+// A target or a queue policy that exists is composed as it is while the queue
+// doesn't report its ARN. One that doesn't exist waits.
+func TestEventDeliveriesAreKept(t *testing.T) {
+	all := composeAll(t)
+	cases := map[string][]resource.Name{
+		"All":        eventDeliveries,
+		"PolicyOnly": {"sqsQueuePolicy"},
+		"OneTarget":  {"targetSpotInterrupt"},
+	}
+	for name, exist := range cases {
+		t.Run(name, func(t *testing.T) {
+			observed := reports(t, "sqsQueue.arn")
+			for _, n := range exist {
+				observed[string(n)] = all[string(n)]
+			}
+			resources, msgs := composeXR(t, nil, observed)
+			var waiting []resource.Name
+			for _, n := range eventDeliveries {
+				if !slices.Contains(exist, n) {
+					waiting = append(waiting, n)
+				}
+				want := all[string(n)]
+				if slices.Contains(waiting, n) {
+					want = nil
+				}
+				if diff := cmp.Diff(want, resources[string(n)], protocmp.Transform()); diff != "" {
+					t.Errorf("%s (-want +got):\n%s", n, diff)
+				}
+			}
+			want := append(waitForQueueARN(waiting...), waitForQueueARN("podIdentity")...)
+			if diff := cmp.Diff(want, msgs); diff != "" {
+				t.Errorf("messages (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// composeAll are the resources when everything is reported.
+func composeAll(t *testing.T) map[string]*fnv1.Resource {
+	t.Helper()
+	resources, _ := composeXR(t, nil, reports(t))
+	return resources
 }
 
 // The XR's management policies and ProviderConfig are those of the AWS
@@ -349,6 +411,41 @@ func TestControllerPolicyValues(t *testing.T) {
 	}
 	if !strings.Contains(got, `"<queue>&é"`) {
 		t.Errorf("a value is escaped more than JSON needs:\n%s", got)
+	}
+}
+
+// The composition tests compare the whole document. This one shows that the
+// rules are in the partition, the region and the account of the queue, and that
+// a value can't break out of its JSON string.
+func TestQueuePolicyDocument(t *testing.T) {
+	cases := map[string]struct{ id, queueARN, source string }{
+		"OtherPartition": {"shop", "arn:aws-cn:sqs:cn-north-1:123456789012:queue", "arn:aws-cn:events:cn-north-1:123456789012:rule/shop-healthevent"},
+		"Quote":          {`a"b`, "arn:aws:sqs:eu-central-1:123456789012:queue", `arn:aws:events:eu-central-1:123456789012:rule/a"b-healthevent`},
+		"NoARN":          {"shop", "queue", "rule/shop-healthevent"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			got := queuePolicyDocument(&input{parameters: &parameters{id: tc.id}, queueARN: tc.queueARN})
+			var policy struct {
+				Statement []struct {
+					Resource  string
+					Condition struct{ ArnEquals map[string][]string }
+				}
+			}
+			if err := json.Unmarshal([]byte(got), &policy); err != nil {
+				t.Fatalf("the policy isn't JSON: %v\n%s", err, got)
+			}
+			if len(policy.Statement) != 1 {
+				t.Fatalf("want one statement:\n%s", got)
+			}
+			if r := policy.Statement[0].Resource; r != tc.queueARN {
+				t.Errorf("Resource: want %q, got %q", tc.queueARN, r)
+			}
+			sources := policy.Statement[0].Condition.ArnEquals["aws:SourceArn"]
+			if len(sources) != 4 || sources[0] != tc.source {
+				t.Errorf("aws:SourceArn: want four, the first %q, got %q", tc.source, sources)
+			}
+		})
 	}
 }
 

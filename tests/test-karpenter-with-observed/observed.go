@@ -45,7 +45,7 @@ func observedSources(namespace string, r reported) []object {
 	}
 }
 
-// observedOthers are the other eleven, of the XR with this namespace and id.
+// observedOthers are the other sixteen, of the XR with this namespace and id.
 func observedOthers(namespace, id string) []object {
 	others := []object{
 		observed(namespace, "karpenterChart", "helm.m.crossplane.io/v1beta1", "Release", "observed-release", object{}),
@@ -62,7 +62,22 @@ func observedOthers(namespace, id string) []object {
 		others = append(others, observed(namespace, "rule"+event,
 			"cloudwatchevents.aws.m.upbound.io/v1beta1", "Rule", id+"-"+strings.ToLower(event), object{}))
 	}
-	return others
+	return append(others, observedEventDelivery(namespace)...)
+}
+
+// observedEventDelivery are the targets and the queue policy as they were composed for the queue of allReported and the id of
+// inputs.
+func observedEventDelivery(namespace string) []object {
+	policy := observed(namespace, "sqsQueuePolicy", "sqs.aws.m.upbound.io/v1beta1", "QueuePolicy", "observed-queue-policy", object{})
+	policy["spec"] = object{"forProvider": object{"policy": queuePolicy(inputs.id)}}
+	resources := []object{policy}
+	for _, event := range []string{"HealthEvent", "InstanceRebalance", "InstanceStateChange", "SpotInterrupt"} {
+		target := observed(namespace, "target"+event,
+			"cloudwatchevents.aws.m.upbound.io/v1beta1", "Target", "observed-target-"+strings.ToLower(event), object{})
+		target["spec"] = object{"forProvider": object{"arn": allReported.queueARN}}
+		resources = append(resources, target)
+	}
+	return resources
 }
 
 // observed is a resource as the control plane has it. The renderer hands it to the function only when it has the

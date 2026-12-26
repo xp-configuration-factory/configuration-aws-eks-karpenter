@@ -17,14 +17,16 @@ type object = map[string]any
 type values struct {
 	id                  string
 	region              string
+	managementPolicies  []string // of the AWS resources
 	providerConfigName  string
 	clusterName         string
 	queueName           string
 	instanceProfileName string
 }
 
-// waiting tells which of the three resources that wait for observed values are composed.
-type waiting struct{ podIdentity, release, nodeClass bool }
+// waiting tells which of the resources that wait for observed values are composed. eventDelivery are five: the four targets
+// and the queue policy.
+type waiting struct{ eventDelivery, podIdentity, release, nodeClass bool }
 
 // composite is the XR with a reference to each of the thirteen resources that wait for nothing and to those of w, and to
 // no other resource.
@@ -43,6 +45,15 @@ func composite(name string, w waiting) object {
 		"iam.aws.m.upbound.io/v1beta1 RolePolicyAttachment",
 		"kubernetes.m.crossplane.io/v1alpha1 Object",
 		"sqs.aws.m.upbound.io/v1beta1 Queue",
+	}
+	if w.eventDelivery {
+		kinds = append(kinds,
+			"cloudwatchevents.aws.m.upbound.io/v1beta1 Target",
+			"cloudwatchevents.aws.m.upbound.io/v1beta1 Target",
+			"cloudwatchevents.aws.m.upbound.io/v1beta1 Target",
+			"cloudwatchevents.aws.m.upbound.io/v1beta1 Target",
+			"sqs.aws.m.upbound.io/v1beta1 QueuePolicy",
+		)
 	}
 	if w.podIdentity {
 		kinds = append(kinds, platformAPIVersion+" PodIdentity")
@@ -67,6 +78,57 @@ func composite(name string, w waiting) object {
 func named(prefix string, resource object) object {
 	resource["metadata"].(object)["generateName"] = prefix + "-"
 	return resource
+}
+
+// eventDelivery is what brings the events to the queue of allReported: a target for each rule, and the policy that lets
+// EventBridge send to the queue.
+func eventDelivery(v values) []object {
+	return []object{
+		target(v, "targetHealthEvent", v.id+"-healthevent"),
+		target(v, "targetInstanceRebalance", v.id+"-instancerebalance"),
+		target(v, "targetInstanceStateChange", v.id+"-instancestatechange"),
+		target(v, "targetSpotInterrupt", v.id+"-spotinterrupt"),
+		aws(v, "sqs.aws.m.upbound.io/v1beta1", "QueuePolicy", "sqsQueuePolicy", object{
+			"policy": queuePolicy(v.id),
+			"queueUrlSelector": object{
+				"(keys(@))":          []string{"matchControllerRef"},
+				"matchControllerRef": true,
+			},
+			"region": v.region,
+		}),
+	}
+}
+
+// target has the bus and an id of its own because the provider can't create one without them.
+func target(v values, resourceName, rule string) object {
+	return aws(v, "cloudwatchevents.aws.m.upbound.io/v1beta1", "Target", resourceName, object{
+		"arn":          allReported.queueARN,
+		"eventBusName": "default",
+		"region":       v.region,
+		"rule":         rule,
+		"targetId":     "KarpenterInterruptionQueueTarget",
+	})
+}
+
+// aws is an AWS resource: each one has the management policies and the ProviderConfig of the XR.
+func aws(v values, apiVersion, kind, resourceName string, forProvider object) object {
+	providerConfigName := v.providerConfigName
+	if providerConfigName == "" {
+		providerConfigName = "default"
+	}
+	return object{
+		"apiVersion": apiVersion,
+		"kind":       kind,
+		"metadata": object{
+			"annotations":  object{resourceNameAnnotation: resourceName},
+			noExternalName: true,
+		},
+		"spec": object{
+			"forProvider":        forProvider,
+			"managementPolicies": v.managementPolicies,
+			"providerConfigRef":  object{"kind": "ProviderConfig", "name": providerConfigName},
+		},
+	}
 }
 
 func podIdentity(v values) object {
@@ -95,8 +157,6 @@ func withInlinePolicy(podIdentity object, policy string) object {
 	return podIdentity
 }
 
-// release has interruptionQueueName because the function sets it today, although the chart reads the queue from another
-// value.
 func release(v values) object {
 	return object{
 		"apiVersion": "helm.m.crossplane.io/v1beta1",
@@ -120,9 +180,9 @@ func release(v values) object {
 						"env":       []object{{"name": "AWS_REGION", "value": v.region}},
 					},
 					"settings": object{
-						"(sort(keys(@)))":       []string{"clusterName", "interruptionQueueName"},
-						"clusterName":           v.clusterName,
-						"interruptionQueueName": v.queueName,
+						"(sort(keys(@)))":   []string{"clusterName", "interruptionQueue"},
+						"clusterName":       v.clusterName,
+						"interruptionQueue": v.queueName,
 					},
 				},
 				"wait": true,

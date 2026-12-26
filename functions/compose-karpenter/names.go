@@ -19,6 +19,12 @@ const (
 	keyRuleInstanceStateChange resource.Name = "ruleInstanceStateChange"
 	keyRuleSpotInterrupt       resource.Name = "ruleSpotInterrupt"
 
+	keyQueuePolicy               resource.Name = "sqsQueuePolicy"
+	keyTargetHealthEvent         resource.Name = "targetHealthEvent"
+	keyTargetInstanceRebalance   resource.Name = "targetInstanceRebalance"
+	keyTargetInstanceStateChange resource.Name = "targetInstanceStateChange"
+	keyTargetSpotInterrupt       resource.Name = "targetSpotInterrupt"
+
 	keyPodIdentity resource.Name = "podIdentity"
 	keyChart       resource.Name = "karpenterChart"
 	keyNodeClass   resource.Name = "karpenterNodeClass"
