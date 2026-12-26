@@ -12,6 +12,15 @@ spec:
     - name: v1alpha1
       served: true
       referenceable: true
+      additionalPrinterColumns:
+        - name: ID
+          type: string
+          description: ID of the EKS cluster that Karpenter is installed into.
+          jsonPath: .spec.parameters.id
+        - name: Region
+          type: string
+          description: AWS region of the EKS cluster.
+          jsonPath: .spec.parameters.region
       schema:
         openAPIV3Schema:
           type: object
@@ -108,7 +117,12 @@ spec:
                       type: string
                       description: Region is the region you'd like your resource to be created in.
                     managementPolicies:
-                      description: ManagementPolicies for the RDS resources. Defaults to ["*"] which includes all operations (Create, Observe, Update, Delete). To orphan resources on deletion, use ["Create", "Observe", "Update"].
+                      description: |-
+                        ManagementPolicies for the AWS resources that this resource composes itself: the IAM role of the nodes with its policy
+                        attachments and instance profile, the EKS access entry, the SQS queue and the EventBridge rules. Defaults to ["*"],
+                        which includes all operations. To keep these resources in AWS on deletion, use ["Create", "Observe", "Update"].
+                        The Helm release, the node class and the node pool always have ["Create", "Observe", "Update"], so they stay in the
+                        cluster on deletion. The policies are not passed to the composed PodIdentity.
                       type: array
                       items:
                         type: string
