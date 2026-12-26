@@ -1,477 +1,271 @@
-import json
+"""
+The Karpenter composition while none of its resources is observed yet: the thirteen resources that
+are composed at once, and how every parameter reaches them.
+"""
 
-import models.io.crossplane.kubernetesm.v1alpha1 as kubernetesv1alpha1
-import models.io.upbound.awsm.cloudwatchevents.v1beta1 as cloudwatcheventsv1beta1
-import models.io.upbound.awsm.eks.v1beta1 as eksv1beta1
-import models.io.upbound.awsm.iam.v1beta1 as iamv1beta1
-import models.io.upbound.awsm.sqs.v1beta1 as sqsv1beta1
 import models.io.upbound.dev.meta.v1alpha1 as metav1alpha1
-import models.io.upbound.platform.aws.v1alpha1 as platformv1alpha1
+import resources
 
-_items = [
-    metav1alpha1.CompositionTest{
-        metadata.name: "test-karpenter"
-        spec= {
-            assertResources: [
-                platformv1alpha1.Karpenter {
-                    metadata = {
-                        name = "configuration-aws-eks-karpenter"
+_baseSpec = {
+    compositionPath = "apis/karpenters/composition.yaml"
+    xrdPath = "apis/karpenters/definition.yaml"
+    timeoutSeconds = 60
+    validate = False
+}
+
+# The XR, its namespace and every parameter have a value of their own, which is neither a default nor
+# used by an example.
+_inputs = {
+    xrName = "my-xr"
+    id = "my-id"
+    region = "eu-central-1"
+    managementPolicies = ["Observe"]
+    providerConfigName = "other"
+}
+
+_karpenter = lambda parameters {
+    {
+        apiVersion = "aws.platform.upbound.io/v1alpha1"
+        kind = "Karpenter"
+        metadata = {
+            name = _inputs.xrName
+            namespace = "my-namespace"
+        }
+        spec.parameters = {
+            id = _inputs.id
+            region = _inputs.region
+            **parameters
+        }
+    }
+}
+
+_exampleTest = metav1alpha1.CompositionTest {
+    metadata.name = "example-composes-thirteen-resources"
+    spec = {
+        **_baseSpec
+        xrPath = "examples/karpenter-xr.yaml"
+        assertResources = [
+            {
+                apiVersion = "aws.platform.upbound.io/v1alpha1"
+                kind = "Karpenter"
+                metadata.name = "configuration-aws-eks-karpenter"
+                spec = {
+                    # Every composed resource, and no other.
+                    crossplane = {
+                        "(sort(resourceRefs[].join(' ', [apiVersion, kind])))" = [
+                            "cloudwatchevents.aws.m.upbound.io/v1beta1 Rule"
+                            "cloudwatchevents.aws.m.upbound.io/v1beta1 Rule"
+                            "cloudwatchevents.aws.m.upbound.io/v1beta1 Rule"
+                            "cloudwatchevents.aws.m.upbound.io/v1beta1 Rule"
+                            "eks.aws.m.upbound.io/v1beta1 AccessEntry"
+                            "iam.aws.m.upbound.io/v1beta1 InstanceProfile"
+                            "iam.aws.m.upbound.io/v1beta1 Role"
+                            "iam.aws.m.upbound.io/v1beta1 RolePolicyAttachment"
+                            "iam.aws.m.upbound.io/v1beta1 RolePolicyAttachment"
+                            "iam.aws.m.upbound.io/v1beta1 RolePolicyAttachment"
+                            "iam.aws.m.upbound.io/v1beta1 RolePolicyAttachment"
+                            "kubernetes.m.crossplane.io/v1alpha1 Object"
+                            "sqs.aws.m.upbound.io/v1beta1 Queue"
+                        ]
                     }
-                    spec = {
-                        parameters = {
-                            clusterNameSelector = {
-                                matchLabels = {
-                                    "crossplane.io/composite" = "configuration-aws-eks-karpenter"
-                                }
-                            }
-                            id = "configuration-aws-eks-karpenter"
-                            region = "us-west-2"
+                    parameters = {
+                        clusterNameSelector.matchLabels = {
+                            "crossplane.io/composite" = "configuration-aws-eks-karpenter"
                         }
+                        id = "configuration-aws-eks-karpenter"
+                        managementPolicies = ["*"]
+                        providerConfigName = "default"
+                        region = "us-west-2"
                     }
                 }
-                eksv1beta1.AccessEntry {
-                    metadata = {
-                        annotations = {
-                            "crossplane.io/composition-resource-name" = "accessEntry"
-                        }
-                        generateName = "configuration-aws-eks-karpenter-"
-                    }
-                    spec = {
-                        managementPolicies = ["*"]
-                        forProvider = {
-                            clusterNameSelector = {
-                                matchLabels = {
-                                    "crossplane.io/composite" = "configuration-aws-eks-karpenter"
-                                }
-                            }
-                            kubernetesGroups = []
-                            principalArnFromRoleSelector = {
-                                matchControllerRef = True
-                                matchLabels = {
-                                    role = "karpenter"
-                                }
-                            }
-                            region = "us-west-2"
-                            $type = "EC2_LINUX"
-                        }
-                        managementPolicies = ["*"]
-                        providerConfigRef = {
-                            name = "default"
-                            kind = "ProviderConfig"
-                        }
+            }
+        ] + resources.composed({
+            xrName = "configuration-aws-eks-karpenter"
+            id = "configuration-aws-eks-karpenter"
+            region = "us-west-2"
+            managementPolicies = ["*"]
+            providerConfigName = "default"
+        }) + [
+            resources.accessEntryCluster({
+                "(clusterName == null)" = True
+                "(clusterNameRef == null)" = True
+                clusterNameSelector = {
+                    "(keys(@))" = ["matchLabels"]
+                    matchLabels = {
+                        "(length(keys(@)))" = 1
+                        "crossplane.io/composite" = "configuration-aws-eks-karpenter"
                     }
                 }
-                iamv1beta1.RolePolicyAttachment {
-                    metadata = {
-                        annotations = {
-                            "crossplane.io/composition-resource-name" = "InstanceNodeRoleCNIPolicy"
-                        }
-                        generateName = "configuration-aws-eks-karpenter-"
-                    }
-                    spec = {
-                        managementPolicies = ["*"]
-                        forProvider = {
-                            policyArn = "arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy"
-                            roleSelector = {
-                                matchControllerRef = True
-                                matchLabels = {
-                                    role = "karpenter"
-                                }
-                            }
-                        }
-                        managementPolicies = ["*"]
-                        providerConfigRef = {
-                            name = "default"
-                            kind = "ProviderConfig"
-                        }
-                    }
-                }
-                iamv1beta1.Role {
-                    metadata = {
-                        annotations = {
-                            "crossplane.io/composition-resource-name" = "instanceNodeRole"
-                        }
-                        generateName = "configuration-aws-eks-karpenter-"
-                        labels = {
-                            role = "karpenter"
-                        }
-                    }
-                    spec = {
-                        managementPolicies = ["*"]
-                        forProvider = {
-                            assumeRolePolicy = json.encode({
-                              Version: "2012-10-17",
-                              Statement: [
-                                  {
-                                      Effect: "Allow",
-                                      Principal: {
-                                          Service: [
-                                              "ec2.amazonaws.com"
-                                          ]
-                                      },
-                                      Action: [
-                                          "sts:AssumeRole"
-                                      ]
-                                  }
-                              ]
-                            })
-                        }
-                        managementPolicies = ["*"]
-                        providerConfigRef = {
-                            name = "default"
-                            kind = "ProviderConfig"
-                        }
-                    }
-                }
-                iamv1beta1.RolePolicyAttachment {
-                    metadata = {
-                        annotations = {
-                            "crossplane.io/composition-resource-name" = "instanceNodeRoleECRPolicy"
-                        }
-                        generateName = "configuration-aws-eks-karpenter-"
-                    }
-                    spec = {
-                        managementPolicies = ["*"]
-                        forProvider = {
-                            policyArn = "arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly"
-                            roleSelector = {
-                                matchControllerRef = True
-                                matchLabels = {
-                                    role = "karpenter"
-                                }
-                            }
-                        }
-                        managementPolicies = ["*"]
-                        providerConfigRef = {
-                            name = "default"
-                            kind = "ProviderConfig"
-                        }
-                    }
-                }
-                iamv1beta1.RolePolicyAttachment {
-                    metadata = {
-                        annotations = {
-                            "crossplane.io/composition-resource-name" = "instanceNodeRoleEKSPolicy"
-                        }
-                        generateName = "configuration-aws-eks-karpenter-"
-                    }
-                    spec = {
-                        managementPolicies = ["*"]
-                        forProvider = {
-                            policyArn = "arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy"
-                            roleSelector = {
-                                matchControllerRef = True
-                                matchLabels = {
-                                    role = "karpenter"
-                                }
-                            }
-                        }
-                        managementPolicies = ["*"]
-                        providerConfigRef = {
-                            name = "default"
-                            kind = "ProviderConfig"
-                        }
-                    }
-                }
-                iamv1beta1.RolePolicyAttachment {
-                    metadata = {
-                        annotations = {
-                            "crossplane.io/composition-resource-name" = "instanceNodeRoleSSMPolicy"
-                        }
-                        generateName = "configuration-aws-eks-karpenter-"
-                    }
-                    spec = {
-                        managementPolicies = ["*"]
-                        forProvider = {
-                            policyArn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
-                            roleSelector = {
-                                matchControllerRef = True
-                                matchLabels = {
-                                    role = "karpenter"
-                                }
-                            }
-                        }
-                        managementPolicies = ["*"]
-                        providerConfigRef = {
-                            name = "default"
-                            kind = "ProviderConfig"
-                        }
-                    }
-                }
-                iamv1beta1.InstanceProfile {
-                    metadata = {
-                        annotations = {
-                            "crossplane.io/composition-resource-name" = "instanceProfile"
-                        }
-                        generateName = "configuration-aws-eks-karpenter-"
-                    }
-                    spec = {
-                        managementPolicies = ["*"]
-                        forProvider = {
-                            roleSelector = {
-                                matchControllerRef = True
-                                matchLabels = {
-                                    role = "karpenter"
-                                }
-                            }
-                        }
-                        managementPolicies = ["*"]
-                        providerConfigRef = {
-                            name = "default"
-                            kind = "ProviderConfig"
-                        }
-                    }
-                }
-                kubernetesv1alpha1.Object {
-                    metadata = {
-                        annotations = {
-                            "crossplane.io/composition-resource-name" = "karpenterNodePool"
-                        }
-                        generateName = "configuration-aws-eks-karpenter-"
-                    }
-                    spec = {
-                        managementPolicies = ["Create", "Observe", "Update"]
-                        forProvider = {
-                            manifest = {
-                                apiVersion = "karpenter.sh/v1"
-                                kind = "NodePool"
-                                metadata = {
-                                    name = "default"
-                                }
-                                spec = {
-                                    disruption = {
-                                        consolidateAfter = "1m"
-                                        consolidationPolicy = "WhenEmptyOrUnderutilized"
-                                    }
-                                    limits = {
-                                        cpu = 1000
-                                        memory = "500Gi"
-                                    }
-                                    template = {
-                                        metadata = {
-                                            labels = {
-                                                intent = "apps"
-                                            }
-                                        }
-                                        spec = {
-                                            nodeClassRef = {
-                                                group = "karpenter.k8s.aws"
-                                                kind = "EC2NodeClass"
-                                                name = "default"
-                                            }
-                                            requirements = [
-                                                {
-                                                    key = "karpenter.k8s.aws/instance-category"
-                                                    operator = "In"
-                                                    values = [
-                                                        "c"
-                                                        "m"
-                                                        "r"
-                                                        "i"
-                                                        "d"
-                                                    ]
-                                                }
-                                                {
-                                                    key = "karpenter.k8s.aws/instance-cpu"
-                                                    operator = "In"
-                                                    values = [
-                                                        "4"
-                                                        "8"
-                                                        "16"
-                                                        "32"
-                                                        "48"
-                                                        "64"
-                                                    ]
-                                                }
-                                                {
-                                                    key = "karpenter.sh/capacity-type"
-                                                    operator = "In"
-                                                    values = [
-                                                        "spot"
-                                                        "on-demand"
-                                                    ]
-                                                }
-                                                {
-                                                    key = "kubernetes.io/arch"
-                                                    operator = "In"
-                                                    values = [
-                                                        "amd64"
-                                                        "arm64"
-                                                    ]
-                                                }
-                                            ]
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        providerConfigRef = {
-                            name = "configuration-aws-eks-karpenter"
-                            kind = "ProviderConfig"
-                        }
-                        watch = False
-                    }
-                }
-                cloudwatcheventsv1beta1.Rule {
-                    metadata = {
-                        annotations = {
-                            "crossplane.io/composition-resource-name" = "ruleHealthEvent"
-                            "crossplane.io/external-name" = "configuration-aws-eks-karpenter-healthevent"
-                        }
-                        generateName = "configuration-aws-eks-karpenter-"
-                        labels = {
-                            $type = "HealthEvent"
-                        }
-                        name = "configuration-aws-eks-karpenter-healthevent"
-                    }
-                    spec = {
-                        managementPolicies = ["*"]
-                        forProvider = {
-                            eventBusName = "default"
-                            eventPattern = json.encode({
-                              source: [
-                                "aws.health"
-                              ],
-                              "detail-type": [
-                                "AWS Health Event"
-                              ]
-                            })
-                            region = "us-west-2"
-                        }
-                        managementPolicies = ["*"]
-                        providerConfigRef = {
-                            name = "default"
-                            kind = "ProviderConfig"
-                        }
-                    }
-                }
-                cloudwatcheventsv1beta1.Rule {
-                    metadata = {
-                        annotations = {
-                            "crossplane.io/composition-resource-name" = "ruleInstanceRebalance"
-                            "crossplane.io/external-name" = "configuration-aws-eks-karpenter-instancerebalance"
-                        }
-                        generateName = "configuration-aws-eks-karpenter-"
-                        labels = {
-                            $type = "InstanceRebalance"
-                        }
-                        name = "configuration-aws-eks-karpenter-instancerebalance"
-                    }
-                    spec = {
-                        managementPolicies = ["*"]
-                        forProvider = {
-                            eventBusName = "default"
-                            eventPattern = json.encode({
-                              source: [
-                                "aws.ec2"
-                              ],
-                              "detail-type": [
-                                "EC2 Instance Rebalance Recommendation"
-                              ]
-                            })
-                            region = "us-west-2"
-                        }
-                        managementPolicies = ["*"]
-                        providerConfigRef = {
-                            name = "default"
-                            kind = "ProviderConfig"
-                        }
-                    }
-                }
-                cloudwatcheventsv1beta1.Rule {
-                    metadata = {
-                        annotations = {
-                            "crossplane.io/composition-resource-name" = "ruleInstanceStateChange"
-                            "crossplane.io/external-name" = "configuration-aws-eks-karpenter-instancestatechange"
-                        }
-                        generateName = "configuration-aws-eks-karpenter-"
-                        labels = {
-                            $type = "InstanceStateChange"
-                        }
-                        name = "configuration-aws-eks-karpenter-instancestatechange"
-                    }
-                    spec = {
-                        managementPolicies = ["*"]
-                        forProvider = {
-                            eventBusName = "default"
-                            eventPattern = json.encode({
-                              source: [
-                                "aws.ec2"
-                              ],
-                              "detail-type": [
-                                "EC2 Instance State-change Notification"
-                              ]
-                            })
-                            region = "us-west-2"
-                        }
-                        managementPolicies = ["*"]
-                        providerConfigRef = {
-                            name = "default"
-                            kind = "ProviderConfig"
-                        }
-                    }
-                }
-                cloudwatcheventsv1beta1.Rule {
-                    metadata = {
-                        annotations = {
-                            "crossplane.io/composition-resource-name" = "ruleSpotInterrupt"
-                            "crossplane.io/external-name" = "configuration-aws-eks-karpenter-spotinterrupt"
-                        }
-                        generateName = "configuration-aws-eks-karpenter-"
-                        labels = {
-                            $type = "SpotInterrupt"
-                        }
-                        name = "configuration-aws-eks-karpenter-spotinterrupt"
-                    }
-                    spec = {
-                        managementPolicies = ["*"]
-                        forProvider = {
-                            eventBusName = "default"
-                            eventPattern = json.encode({
-                              source: [
-                                "aws.ec2"
-                              ],
-                              "detail-type": [
-                                "EC2 Spot Instance Interruption Warning"
-                              ]
-                            })
-                            region = "us-west-2"
-                        }
-                        managementPolicies = ["*"]
-                        providerConfigRef = {
-                            name = "default"
-                            kind = "ProviderConfig"
-                        }
-                    }
-                }
-                sqsv1beta1.Queue {
-                    metadata = {
-                        annotations = {
-                            "crossplane.io/composition-resource-name" = "sqsQueue"
-                        }
-                        generateName = "configuration-aws-eks-karpenter-"
-                    }
-                    spec = {
-                        managementPolicies = ["*"]
-                        forProvider = {
-                            messageRetentionSeconds = 300
-                            name = "configuration-aws-eks-karpenter-karpenter-queue"
-                            region = "us-west-2"
-                        }
-                        managementPolicies = ["*"]
-                        providerConfigRef = {
-                            name = "default"
-                            kind = "ProviderConfig"
-                        }
-                    }
-                }
-            ]
-            compositionPath: "apis/karpenters/composition.yaml"
-            xrPath: "examples/karpenter-xr.yaml"
-            xrdPath: "apis/karpenters/definition.yaml"
-            timeoutSeconds: 60
-            validate: False
+            })
+        ]
+    }
+}
+
+# Every parameter on all of the resources it belongs to, one test per entry. `expected` is what
+# differs from the inputs.
+_parameterCases = [
+    {
+        name = "every-parameter-reaches-its-resources"
+        parameters = {
+            managementPolicies = ["Observe"]
+            providerConfigName = "other"
+        }
+        expected = {}
+    }
+    {
+        name = "empty-management-policies-become-all"
+        parameters = {
+            managementPolicies = []
+            providerConfigName = "other"
+        }
+        expected = {managementPolicies = ["*"]}
+    }
+    {
+        name = "empty-provider-config-name-becomes-default"
+        parameters = {
+            managementPolicies = ["Observe"]
+            providerConfigName = ""
+        }
+        expected = {providerConfigName = "default"}
+    }
+    {
+        name = "empty-region-is-passed-on"
+        parameters = {
+            managementPolicies = ["Observe"]
+            providerConfigName = "other"
+            region = ""
+        }
+        expected = {region = ""}
+    }
+]
+
+_parameterTests = [
+    metav1alpha1.CompositionTest {
+        metadata.name = c.name
+        spec = {
+            **_baseSpec
+            xr = _karpenter(c.parameters)
+            assertResources = resources.composed({**_inputs, **c.expected})
+        }
+    } for c in _parameterCases
+]
+
+# The ways to name the cluster, and what the access entry has under forProvider for each.
+_clusterNameRef = {
+    name = "referenced-cluster"
+    policy = {
+        resolution = "Optional"
+        resolve = "Always"
+    }
+}
+_clusterNameSelector = {
+    matchControllerRef = False
+    matchLabels = {
+        team = "platform"
+        tier = "gold"
+    }
+    policy = {
+        resolution = "Optional"
+        resolve = "IfNotPresent"
+    }
+}
+_expectedClusterNameRef = {
+    "(sort(keys(@)))" = ["name", "policy"]
+    name = "referenced-cluster"
+    policy = {
+        resolution = "Optional"
+        resolve = "Always"
+    }
+}
+_expectedClusterNameSelector = {
+    "(sort(keys(@)))" = ["matchControllerRef", "matchLabels", "policy"]
+    matchControllerRef = False
+    matchLabels = {
+        "(length(keys(@)))" = 2
+        team = "platform"
+        tier = "gold"
+    }
+    policy = {
+        resolution = "Optional"
+        resolve = "IfNotPresent"
+    }
+}
+
+_clusterCases = [
+    {
+        name = "cluster-by-name"
+        parameters = {clusterName = "named-cluster"}
+        expected = {
+            clusterName = "named-cluster"
+            "(clusterNameRef == null)" = True
+            "(clusterNameSelector == null)" = True
+        }
+    }
+    {
+        name = "cluster-by-reference"
+        parameters = {clusterNameRef = _clusterNameRef}
+        expected = {
+            "(clusterName == null)" = True
+            clusterNameRef = _expectedClusterNameRef
+            "(clusterNameSelector == null)" = True
+        }
+    }
+    {
+        name = "cluster-by-selector"
+        parameters = {clusterNameSelector = _clusterNameSelector}
+        expected = {
+            "(clusterName == null)" = True
+            "(clusterNameRef == null)" = True
+            clusterNameSelector = _expectedClusterNameSelector
+        }
+    }
+    {
+        name = "cluster-by-name-reference-and-selector"
+        parameters = {
+            clusterName = "named-cluster"
+            clusterNameRef = _clusterNameRef
+            clusterNameSelector = _clusterNameSelector
+        }
+        expected = {
+            clusterName = "named-cluster"
+            clusterNameRef = _expectedClusterNameRef
+            clusterNameSelector = _expectedClusterNameSelector
+        }
+    }
+    {
+        name = "no-cluster-named"
+        parameters = {}
+        expected = {
+            "(contains(keys(@), 'clusterName'))" = False
+            "(contains(keys(@), 'clusterNameRef'))" = False
+            "(contains(keys(@), 'clusterNameSelector'))" = False
+        }
+    }
+    {
+        name = "empty-cluster-name-is-left-out"
+        parameters = {clusterName = ""}
+        expected = {"(contains(keys(@), 'clusterName'))" = False}
+    }
+    {
+        name = "empty-cluster-selector-stays-empty"
+        parameters = {clusterNameSelector = {}}
+        expected = {
+            "(clusterName == null)" = True
+            "(clusterNameRef == null)" = True
+            clusterNameSelector = {"(length(keys(@)))" = 0}
         }
     }
 ]
-items= _items
+
+_clusterTests = [
+    metav1alpha1.CompositionTest {
+        metadata.name = c.name
+        spec = {
+            **_baseSpec
+            xr = _karpenter(c.parameters)
+            assertResources = [resources.accessEntryCluster(c.expected)]
+        }
+    } for c in _clusterCases
+]
+
+items = [_exampleTest] + _parameterTests + _clusterTests

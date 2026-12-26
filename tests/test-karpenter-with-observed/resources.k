@@ -1,103 +1,66 @@
-import models.io.crossplane.kubernetesm.v1alpha1 as kubernetesv1alpha1
-import models.io.upbound.platform.aws.v1alpha1 as platformawsv1alpha1
+"""
+What the composition renders once its resources are observed. The expectations are plain objects, not
+the generated models, so that they carry no default the test doesn't show.
+"""
 
-_accessEntry = {
-    apiVersion = "eks.aws.upbound.io/v1beta1"
-    kind = "AccessEntry"
-    metadata = {
-        annotations = {
-            "crossplane.io/composition-resource-name" = "accessEntry"
-        }
-        name = "configuration-aws-eks-karpenter-qlqgf"
-        namespace = "default"
-    }
-    status = {
-        atProvider = {
-            clusterName = "configuration-aws-eks-karpenter-w8989"
-        }
-    }
-}
+_noExternalName = {'(annotations."crossplane.io/external-name" == null)' = True}
 
-_queue = {
-    apiVersion = "sqs.aws.upbound.io/v1beta1"
-    kind = "Queue"
-    metadata = {
-        annotations = {
-            "crossplane.io/composition-resource-name" = "sqsQueue"
-        }
-        name = "configuration-aws-eks-karpenter-95njg"
-        namespace = "default"
-    }
-    status = {
-        atProvider = {
-            arn = "arn:aws:sqs:us-west-2:609897127049:configuration-aws-eks-karpenter-karpenter-queue"
-            name = "configuration-aws-eks-karpenter-karpenter-queue"
-        }
-    }
-}
-_role = {
-    apiVersion = "iam.aws.upbound.io/v1beta1"
-    kind = "Role"
-    metadata = {
-        annotations = {
-            "crossplane.io/composition-resource-name" = "instanceNodeRole"
-        }
-        name = "configuration-aws-eks-karpenter-2985f"
-        namespace = "default"
-    }
-    status = {
-        atProvider = {
-            arn = "arn:aws:iam::609897127049:role/configuration-aws-eks-karpenter-2985f"
-        }
-    }
-}
-_instanceProfile = {
-    apiVersion = "iam.aws.upbound.io/v1beta1"
-    kind = "InstanceProfile"
-    metadata = {
-        annotations = {
-            "crossplane.io/composition-resource-name" = "instanceProfile"
-        }
-        name = "configuration-aws-eks-karpenter-jtb87"
-        namespace = "default"
-    }
-    status = {
-        atProvider = {
-            arn = "arn:aws:iam::609897127049:instance-profile/configuration-aws-eks-karpenter-jtb87"
+# The XR with a reference to each of these kinds, and to no other resource. `kinds` is sorted.
+composite = lambda name: str, kinds: [str] {
+    {
+        apiVersion = "aws.platform.upbound.io/v1alpha1"
+        kind = "Karpenter"
+        metadata.name = name
+        spec.crossplane = {
+            "(sort(resourceRefs[].join(' ', [apiVersion, kind])))" = kinds
         }
     }
 }
 
-### Aserted Resources
-_Karpenter = platformawsv1alpha1.Karpenter {
-    metadata = {
-        name = "configuration-aws-eks-karpenter"
-    }
-    spec = {
-        parameters = {
-            id = "configuration-aws-eks-karpenter"
-            region = "us-west-2"
-            providerConfigName = "default"
-            clusterNameSelector = {
-                matchLabels = {
-                    "crossplane.io/composite" = "configuration-aws-eks-karpenter"
-                }
-            }
-        }
-    }
+# The kinds of the thirteen resources that wait for nothing, with those of the resources that do.
+kinds = lambda podIdentity: bool, release: bool, nodeClass: bool {
+    [
+        if podIdentity: "aws.platform.upbound.io/v1alpha1 PodIdentity"
+        "cloudwatchevents.aws.m.upbound.io/v1beta1 Rule"
+        "cloudwatchevents.aws.m.upbound.io/v1beta1 Rule"
+        "cloudwatchevents.aws.m.upbound.io/v1beta1 Rule"
+        "cloudwatchevents.aws.m.upbound.io/v1beta1 Rule"
+        "eks.aws.m.upbound.io/v1beta1 AccessEntry"
+        if release: "helm.m.crossplane.io/v1beta1 Release"
+        "iam.aws.m.upbound.io/v1beta1 InstanceProfile"
+        "iam.aws.m.upbound.io/v1beta1 Role"
+        "iam.aws.m.upbound.io/v1beta1 RolePolicyAttachment"
+        "iam.aws.m.upbound.io/v1beta1 RolePolicyAttachment"
+        "iam.aws.m.upbound.io/v1beta1 RolePolicyAttachment"
+        "iam.aws.m.upbound.io/v1beta1 RolePolicyAttachment"
+        if nodeClass: "kubernetes.m.crossplane.io/v1alpha1 Object"
+        "kubernetes.m.crossplane.io/v1alpha1 Object"
+        "sqs.aws.m.upbound.io/v1beta1 Queue"
+    ]
 }
-_xPodIdentity = platformawsv1alpha1.PodIdentity {
-    metadata = {
-        annotations = {
-            "crossplane.io/composition-resource-name" = "podIdentity"
+
+# A resource that isn't observed, with the prefix of the name that Crossplane generates for it. An
+# observed resource keeps its name and renders without the prefix.
+named = lambda prefix: str, resource {
+    resource | {metadata.generateName = "${prefix}-"}
+}
+
+# `p` has the values that the three resources have to show: id, region, providerConfigName,
+# clusterName, queueName and instanceProfileName.
+podIdentity = lambda p {
+    {
+        apiVersion = "aws.platform.upbound.io/v1alpha1"
+        kind = "PodIdentity"
+        metadata = {
+            annotations = {"crossplane.io/composition-resource-name" = "podIdentity"}
+            **_noExternalName
         }
-        generateName = "configuration-aws-eks-karpenter-"
-    }
-    spec = {
-        parameters = {
-            providerConfigName = "default"
-            clusterName = "configuration-aws-eks-karpenter-w8989"
-            region = "us-west-2"
+        spec.parameters = {
+            clusterName = p.clusterName
+            # It doesn't get the management policies of the XR.
+            "(managementPolicies == null)" = True
+            providerConfigName = p.providerConfigName
+            region = p.region
             serviceAccount = {
                 name = "karpenter"
                 namespace = "karpenter"
@@ -105,91 +68,119 @@ _xPodIdentity = platformawsv1alpha1.PodIdentity {
         }
     }
 }
-_nodeClass = kubernetesv1alpha1.Object {
-    metadata = {
-        annotations = {
-            "crossplane.io/composition-resource-name" = "karpenterNodeClass"
+
+# interruptionQueueName is what the function sets today, although the chart reads the queue from
+# another value.
+release = lambda p {
+    {
+        apiVersion = "helm.m.crossplane.io/v1beta1"
+        kind = "Release"
+        metadata = {
+            annotations = {
+                "crossplane.io/composition-resource-name" = "karpenterChart"
+                "crossplane.io/external-name" = "karpenter"
+            }
         }
-        generateName = "configuration-aws-eks-karpenter-"
+        spec = {
+            forProvider = {
+                chart = {
+                    name = "karpenter"
+                    repository = "oci://public.ecr.aws/karpenter"
+                    version = "1.8.1"
+                }
+                namespace = "karpenter"
+                values = {
+                    "(sort(keys(@)))" = ["controller", "settings"]
+                    controller = {
+                        "(keys(@))" = ["env"]
+                        env = [
+                            {
+                                name = "AWS_REGION"
+                                value = p.region
+                            }
+                        ]
+                    }
+                    settings = {
+                        "(sort(keys(@)))" = ["clusterName", "interruptionQueueName"]
+                        clusterName = p.clusterName
+                        interruptionQueueName = p.queueName
+                    }
+                }
+                wait = True
+            }
+            managementPolicies = ["Create", "Observe", "Update"]
+            providerConfigRef = {
+                kind = "ProviderConfig"
+                name = p.id
+            }
+        }
     }
-    spec = {
-        managementPolicies = ["Create", "Observe", "Update"]
-        forProvider = {
-            manifest = {
+}
+
+nodeClass = lambda p {
+    {
+        apiVersion = "kubernetes.m.crossplane.io/v1alpha1"
+        kind = "Object"
+        metadata = {
+            annotations = {"crossplane.io/composition-resource-name" = "karpenterNodeClass"}
+            **_noExternalName
+        }
+        spec = {
+            forProvider.manifest = {
                 apiVersion = "karpenter.k8s.aws/v1"
                 kind = "EC2NodeClass"
-                metadata = {
-                    name = "default"
-                }
+                metadata.name = "default"
                 spec = {
                     amiFamily = "AL2"
-                    amiSelectorTerms = [
+                    amiSelectorTerms = [{alias = "al2@latest"}]
+                    instanceProfile = p.instanceProfileName
+                    securityGroupSelectorTerms = [
                         {
-                            alias = "al2@latest"
+                            tags = {
+                                "aws:eks:cluster-name" = p.clusterName
+                                "eks.aws.platform.upbound.io/discovery" = p.id
+                            }
+                        }
+                    ]
+                    subnetSelectorTerms = [
+                        {
+                            tags = {
+                                "networks.aws.platform.upbound.io/network-id" = p.id
+                            }
                         }
                     ]
                     tags = {
                         KarpenterNodePoolName = "default"
                         NodeType = "default"
                         intent = "apps"
-                        "karpenter.sh/discovery" = "configuration-aws-eks-karpenter-w8989"
+                        "karpenter.sh/discovery" = p.clusterName
                     }
-                    subnetSelectorTerms = [
-                        {
-                            tags = {
-                                "networks.aws.platform.upbound.io/network-id" = "configuration-aws-eks-karpenter"
-                            }
-                        }
-                    ]
-                    securityGroupSelectorTerms = [
-                        {
-                            tags = {
-                                "eks.aws.platform.upbound.io/discovery" = "configuration-aws-eks-karpenter"
-                                "aws:eks:cluster-name" = "configuration-aws-eks-karpenter-w8989"
-                            }
-                        }
-                    ]
-                    instanceProfile = "configuration-aws-eks-karpenter-jtb87"
                 }
             }
+            managementPolicies = ["Create", "Observe", "Update"]
+            providerConfigRef = {
+                kind = "ProviderConfig"
+                name = p.id
+            }
+            watch = False
         }
-        providerConfigRef = {
-            name = "configuration-aws-eks-karpenter"
-            kind = "ProviderConfig"
-        }
-        watch = False
     }
 }
 
-_helmResources = {
-    apiVersion = "helm.m.crossplane.io/v1beta1"
-    kind = "Release"
-    metadata = {
-        annotations = {
-            "crossplane.io/composition-resource-name" = "karpenterChart"
-            "crossplane.io/external-name" = "karpenter"
+# The node pool, as far as it differs between two XRs: tests/test-karpenter has all of it.
+nodePool = lambda p {
+    {
+        apiVersion = "kubernetes.m.crossplane.io/v1alpha1"
+        kind = "Object"
+        metadata = {
+            annotations = {"crossplane.io/composition-resource-name" = "karpenterNodePool"}
         }
-        generateName = "configuration-aws-eks-karpenter-"
-    }
-    spec = {
-        managementPolicies = ["Create", "Observe", "Update"]
-        forProvider = {
-            wait = True
-            chart = {
-                name = "karpenter"
-                repository = "oci://public.ecr.aws/karpenter"
-                version = "1.8.1"
+        spec = {
+            managementPolicies = ["Create", "Observe", "Update"]
+            providerConfigRef = {
+                kind = "ProviderConfig"
+                name = p.id
             }
-            namespace = "karpenter"
-            values = {
-                settings = {
-                    clusterName = "configuration-aws-eks-karpenter-w8989"
-                    interruptionQueueName = "configuration-aws-eks-karpenter-karpenter-queue"
-                }
-            }
-        }
-        providerConfigRef = {
-            name = "configuration-aws-eks-karpenter"
         }
     }
 }
