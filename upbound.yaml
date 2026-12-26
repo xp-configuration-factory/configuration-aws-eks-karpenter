@@ -36,13 +36,13 @@ spec:
     kind: Function
     package: xpkg.upbound.io/crossplane-contrib/function-auto-ready
     version: '>=v0.0.0'
-  description: This configuration deploys EKS Karpenter clusters. With this configuration,
-    you can integrate supporting AWS services, ensuring automated and scalable deployment
-    of Kubernetes clusters in the cloud.
+  description: This configuration installs the node autoscaler Karpenter into an existing
+    EKS cluster, with a default node class and node pool and the IAM roles, SQS queue
+    and EventBridge rules that Karpenter needs.
   license: Apache-2.0
   maintainer: Upbound <support@upbound.io>
   readme: |
-    This configuration deploys EKS Karpenter clusters with properties like clusterName, region, and managementPolicies, all aimed at customizing AWS resource deployment in Crossplane.
-    This bundles resources like IAM roles, SQS queues, and CloudWatch event rules using a pipeline of patch-and-transform steps to automate deployment of a scalable Kubernetes cluster on AWS.
+    This configuration provides the namespaced API Karpenter, which installs the node autoscaler Karpenter into an existing EKS cluster: the controller's Helm chart, a default node class and a default node pool.
+    An embedded function composes them together with the AWS resources Karpenter needs: the IAM roles of the controller and the nodes, the access entry of the nodes, an SQS queue and the EventBridge rules that report interruptions to it.
   repository: xpkg.upbound.io/upbound/configuration-aws-eks-karpenter
   source: github.com/upbound/configuration-aws-eks-karpenter
