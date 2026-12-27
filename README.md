@@ -24,7 +24,7 @@ The cluster and its network come from the `EKS` and `Network` APIs of [configura
 
 - **Use the same `id` everywhere.** `spec.parameters.id` has to be the `id` of the `EKS` and the `Network`. The Helm and Kubernetes `ProviderConfig`s that deploy into the cluster are named after it, and the node class finds the subnets and the security group by tags that carry it.
 - **Create the `Karpenter` in the namespace of the `EKS`.** It looks there for the cluster that `clusterNameRef` or `clusterNameSelector` names, and for the two `ProviderConfig`s, which the `EKS` creates.
-- **On Kubernetes 1.33 and later, add your own node class and node pool.** The default node class uses the EKS-optimized Amazon Linux 2 images, which AWS published only up to Kubernetes 1.32. On a newer cluster, including the one in [/examples/](/examples/), the default node pool can't launch nodes. The `Karpenter` API has no field for the image, so apply to the cluster an `EC2NodeClass` that selects another one, such as Amazon Linux 2023, and a `NodePool` that uses it.
+- **The nodes run Amazon Linux 2023.** The default node class uses the latest EKS-optimized Amazon Linux 2023 image for the Kubernetes version of the cluster, and Karpenter replaces the nodes when AWS publishes a new one. The `Karpenter` API has no field for the image.
 - **Deleting the `Karpenter` doesn't clean up the cluster.** The Helm release, the node class, the node pool and the nodes that Karpenter launched stay. The AWS resources, including the IAM roles of the controller and the nodes, are deleted unless `managementPolicies` keeps them.
 
 ## Testing

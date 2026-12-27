@@ -27,8 +27,8 @@ func (nodeClass) Build(in *input) (built, error) {
 			"kind":       nodeClassKind,
 			"metadata":   map[string]any{"name": nodeClassName},
 			"spec": map[string]any{
-				"amiFamily":        "AL2",
-				"amiSelectorTerms": []any{map[string]any{"alias": "al2@latest"}},
+				"amiFamily":        "AL2023",
+				"amiSelectorTerms": []any{map[string]any{"alias": "al2023@latest"}},
 				"instanceProfile":  in.instanceProfileName,
 				"subnetSelectorTerms": []any{map[string]any{"tags": map[string]any{
 					"networks.aws.platform.upbound.io/network-id": in.id,

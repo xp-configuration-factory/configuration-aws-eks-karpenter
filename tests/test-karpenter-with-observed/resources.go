@@ -206,8 +206,8 @@ func nodeClass(v values) object {
 				"kind":       "EC2NodeClass",
 				"metadata":   object{"name": "default"},
 				"spec": object{
-					"amiFamily":        "AL2",
-					"amiSelectorTerms": []object{{"alias": "al2@latest"}},
+					"amiFamily":        "AL2023",
+					"amiSelectorTerms": []object{{"alias": "al2023@latest"}},
 					"instanceProfile":  v.instanceProfileName,
 					"securityGroupSelectorTerms": []object{{"tags": object{
 						"aws:eks:cluster-name":                  v.clusterName,
