@@ -27,6 +27,9 @@ const (
 )
 
 func main() {
+	initResources := resourcesToItems[metav1alpha1.E2ETestSpecInitResourcesItem](
+		noDefaultActivation(),
+	)
 	manifests := resourcesToItems[metav1alpha1.E2ETestSpecManifestsItem](
 		karpenter(),
 	)
@@ -48,6 +51,7 @@ func main() {
 				Version: ptr.To("2.5.0-up.2"),
 			},
 			DefaultConditions:     &[]string{"Ready"}, // condition types, never expressions
+			InitResources:         &initResources,
 			Manifests:             &manifests,
 			ExtraResources:        &extraResources,
 			SetupTimeoutSeconds:   ptr.To(600),
@@ -62,6 +66,17 @@ func main() {
 		os.Exit(1)
 	}
 	fmt.Print(string(out))
+}
+
+// noDefaultActivation switches off the default policy, which activates every managed resource type. The Karpenter then
+// becomes Ready only if the policies of this package and of the configurations it depends on activate all that is composed.
+func noDefaultActivation() map[string]any {
+	return map[string]any{
+		"apiVersion": "apiextensions.crossplane.io/v1alpha1",
+		"kind":       "ManagedResourceActivationPolicy",
+		"metadata":   map[string]any{"name": "default"},
+		"spec":       map[string]any{"activate": []string{""}},
+	}
 }
 
 // karpenter is the XR under test. It selects the cluster by the label Crossplane puts on what the EKS XR composes.
